@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pulley Board V1.2 tester</title>
+<style>
+:root{color-scheme:light dark;--page:#f9f9f9;--card:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--good:#0aac23;--warn:#fbb315;--crit:#dc3c3d;--btn:#efefef}
+@media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--btn:#2b2b2b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--grid);padding:10px 16px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;margin:0}h2{font-size:14px;margin:0 0 10px}
+#state{color:var(--ink2);margin-right:auto}
+main{max-width:1280px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr))}
+section{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:14px;grid-column:span 6;min-width:0}
+section.w{grid-column:1/-1}
+@media(max-width:860px){section{grid-column:1/-1}}
+button,select,input{font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--axis);border-radius:6px;padding:6px 11px;min-height:34px}
+button{cursor:pointer}button.p{background:var(--s1);border-color:var(--s1);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.tile b{display:block;font-size:22px;font-weight:600}.tile span,.mut{color:var(--ink2)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:5px 8px 5px 0;border-bottom:1px solid var(--grid);vertical-align:top}
+th{color:var(--ink2);font-weight:500}.num{text-align:right;font-variant-numeric:tabular-nums}
+.r{white-space:nowrap;font-weight:600}.r i{font-style:normal;display:inline-block;width:18px;height:18px;line-height:18px;border-radius:50%;text-align:center;font-size:12px;margin-right:6px;color:#fff}
+.r.pass i{background:var(--good)}.r.fail i{background:var(--crit)}.r.check i{background:var(--warn);color:#0b0b0b}.r.idle i{background:var(--axis)}
+.chart{position:relative}.chart svg{display:block;width:100%;height:220px}
+.leg{display:flex;gap:4px 14px;flex-wrap:wrap;color:var(--ink2);margin-bottom:4px}.leg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--axis);border-radius:6px;padding:6px 9px;font-size:12px;display:none;white-space:nowrap}
+.tip i{display:inline-block;width:12px;height:2px;vertical-align:middle;margin-right:5px}
+#log{height:240px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--page);border-radius:6px;padding:8px}
+progress{width:100%;height:10px}
+#warn{grid-column:1/-1;border:1px solid var(--warn);border-radius:8px;padding:10px 14px}
+#warn[hidden]{display:none}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pulley Board V1.2 tester</h1>
+  <span id="state">Not connected</span>
+  <button class="p" id="cBle">Connect Bluetooth</button>
+  <button class="p" id="cUsb">Connect USB</button>
+  <button id="cOff" disabled>Disconnect</button>
+</header>
+<main>
+  <div id="warn" hidden></div>
+
+  <section class="w"><h2>Live values</h2>
+    <div class="tiles" id="tiles"></div>
+  </section>
+
+  <section class="w"><h2>Hardware self-test</h2>
+    <div class="row">
+      <button class="p dev" id="runAll">Run all tests</button>
+      <button id="saveRep" disabled>Save report</button>
+      <span class="mut" id="sum">Each test can also be run alone from the table.</span>
+    </div>
+    <div class="scroll"><table><thead><tr><th>Test</th><th>Result</th><th>Detail</th><th></th></tr></thead><tbody id="tests"></tbody></table></div>
+  </section>
+
+  <section class="w"><div class="row" style="margin-top:0"><h2 style="margin:0">History</h2>
+    <label class="mut">Window <select id="win"><option value="60">1 min</option><option value="300">5 min</option><option value="1800">30 min</option></select></label>
+    <label class="mut">Update every <select id="rate"><option value="200">0.2 s</option><option value="500" selected>0.5 s</option><option value="1000">1 s</option><option value="5000">5 s</option></select></label>
+    <button id="saveCsv">Save CSV</button></div>
+  </section>
+  <section><h2>DC currents (A)</h2><div class="leg" id="legI"></div><div class="chart" id="chI"></div></section>
+  <section><h2>DC bus voltage (V)</h2><div class="chart" id="chV"></div></section>
+
+  <section><h2>Outputs</h2>
+    <div class="row"><button class="dev" data-led="a">LED1 colour A: off</button><button class="dev" data-led="b">LED1 colour B: off</button><button class="dev" data-led="ext">EXT_LED: off</button></div>
+    <div class="row"><label>Buzzer <select id="bz"><option value="2700">2700 Hz tone</option><option value="1000">1000 Hz tone</option><option value="4000">4000 Hz tone</option><option value="0">Steady 5 V</option></select></label><button class="dev" id="bzGo">Sound 0.3 s</button></div>
+    <h2 style="margin-top:16px">GPIO connector</h2>
+    <table><thead><tr><th>Pin</th><th>Level</th><th>Mode</th></tr></thead><tbody id="io"></tbody></table>
+  </section>
+
+  <section><h2>Analog channels</h2>
+    <div class="scroll"><table><thead><tr><th>Channel</th><th class="num">ADC pin</th><th class="num">Value</th></tr></thead><tbody id="an"></tbody></table></div>
+    <div class="row"><button class="dev" id="zero">Save current as zero</button><button class="dev" id="zeroC">Clear zero</button></div>
+    <div class="mut">Only save zero with no current flowing in any channel.</div>
+  </section>
+
+  <section><h2>Firmware update</h2>
+    <div class="mut">Choose <b>pulley_v12_update.bin</b> from the release folder. Works over Bluetooth or USB, whichever is connected. If the new firmware does not start properly, the board returns to the old one at the next reset.</div>
+    <div class="row"><input type="file" id="fw" accept=".bin" aria-label="Firmware file"><button class="p dev" id="fwGo">Update</button></div>
+    <progress id="fwP" max="100" value="0" aria-label="Upload progress"></progress><div id="fwS" class="mut" role="status">Running version: unknown</div>
+  </section>
+
+  <section><h2>Inverter link</h2>
+    <div class="row"><input id="invHex" size="34" aria-label="Bytes to send in hex" value="F2FFFFFFFFFFFF00004000000065"><button class="dev" id="invGo">Send hex</button></div>
+    <div class="row"><label>Baud <select id="invB"><option>9600</option><option>19200</option><option>38400</option><option selected>115200</option></select></label></div>
+    <div class="mut">The bytes filled in are the inverter query from the earlier ESP32 firmware. Replies appear in the log.</div>
+    <div class="mut" id="invR"></div>
+  </section>
+
+  <section class="w"><h2>Log</h2><div id="log" tabindex="0" aria-label="Log"></div>
+    <form class="row" id="cmdF"><input id="cmd" style="flex:1;min-width:160px" placeholder="Command, for example: help" aria-label="Command"><button class="dev">Send</button>
+    <label class="mut"><input type="checkbox" id="showTel" style="min-height:0"> show telemetry</label></form>
+  </section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder(), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const NUS="6e400001-b5a3-f393-e0a9-e50e24dcca9e",NRX="6e400002-b5a3-f393-e0a9-e50e24dcca9e",NTX="6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+const SMPS="8d53dc1d-1db7-4cd3-868b-8a527460aa84",SMPC="da2e7828-fbce-4e01-ae9e-261174997c48";
+let link=null, info={}, last=null, mtu=23;
+function el(t,txt,cls){const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e}
+function log(s){const l=$("log"),stick=l.scrollTop+l.clientHeight>l.scrollHeight-20;l.append(el("div",new Date().toLocaleTimeString()+"  "+s));while(l.childNodes.length>800)l.firstChild.remove();if(stick)l.scrollTop=l.scrollHeight}
+function setState(s,on){$("state").textContent=s;document.querySelectorAll(".dev").forEach(b=>b.disabled=!on);$("cOff").disabled=!on;$("cBle").disabled=on||!navigator.bluetooth;$("cUsb").disabled=on||!navigator.serial}
+const errs=[];if(!navigator.bluetooth)errs.push("Bluetooth is not available in this browser.");if(!navigator.serial)errs.push("USB serial is not available in this browser.");
+if(errs.length){$("warn").hidden=false;$("warn").textContent=errs.join(" ")+" Use Chrome or Edge on a computer. On an Android phone, Chrome works over Bluetooth only."}
+
+/* ---- line protocol, shared by both links ---- */
+let lbuf="";
+function feedText(t){lbuf+=t;let i;while((i=lbuf.indexOf("\n"))>=0){const l=lbuf.slice(0,i).trim();lbuf=lbuf.slice(i+1);if(l)onLine(l)}}
+function onLine(l){
+  let m;try{m=JSON.parse(l)}catch{log("? "+l);return}
+  if(m.t==="tel"){if($("showTel").checked)log(l);onTel(m)}
+  else if(m.t==="info"){info=m;if(m.mtu)mtu=m.mtu;$("fwS").textContent=`Running version: ${m.fw} (built ${m.built})${m.confirmed?"":", not confirmed yet"}`;log(`${m.name}, firmware ${m.fw}, reset cause ${m.reset}`);setState(`Connected to ${m.name} over ${link?link.kind:"?"}, firmware ${m.fw}`,true)}
+  else if(m.t==="res")onRes(m);
+  else if(m.t==="start"){log("Test started: "+m.test);if(m.test==="all")resetTests();$("sum").textContent="Running…"}
+  else if(m.t==="done"){$("sum").textContent=`${m.pass} passed, ${m.fail} failed, ${m.check} need a check`;log("Test finished: "+$("sum").textContent);$("saveRep").disabled=false}
+  else if(m.t==="inv"){$("invR").textContent="Last reply: "+m.rx.replace(/(..)/g,"$1 ");log("inverter: "+m.rx)}
+  else log(m.m??l)
+}
+async function cmd(c){if(!link)return;if(!c.startsWith("tel"))log("> "+c);try{await link.sendLine(c)}catch(e){log("Send failed: "+e.message)}}
+
+/* ---- Bluetooth ---- */
+class Ble{
+  kind="Bluetooth";q=Promise.resolve();rx=new Uint8Array(0);
+  static async pick(){const d=await navigator.bluetooth.requestDevice({filters:[{namePrefix:"LodeStone"},{namePrefix:"Pulley"}],optionalServices:[NUS,SMPS]});return new Ble(d)}
+  constructor(d){this.d=d;d.addEventListener("gattserverdisconnected",()=>onDrop(this))}
+  async open(){
+    const g=await this.d.gatt.connect(),n=await g.getPrimaryService(NUS);
+    this.w=await n.getCharacteristic(NRX);const t=await n.getCharacteristic(NTX);
+    t.addEventListener("characteristicvaluechanged",e=>feedText(dec.decode(e.target.value)));await t.startNotifications();
+    this.s=await(await g.getPrimaryService(SMPS)).getCharacteristic(SMPC);
+    this.s.addEventListener("characteristicvaluechanged",e=>this.onSmp(new Uint8Array(e.target.value.buffer,e.target.value.byteOffset,e.target.value.byteLength)));await this.s.startNotifications()}
+  onSmp(b){this.rx=cat(this.rx,b);while(this.rx.length>=8){const n=8+(this.rx[2]<<8|this.rx[3]);if(this.rx.length<n)break;Smp.onPacket(this.rx.slice(0,n));this.rx=this.rx.slice(n)}}
+  op(f){const p=this.q.then(f);this.q=p.catch(()=>{});return p}
+  sendLine(s){return this.op(()=>this.w.writeValueWithResponse(enc.encode(s)))}
+  sendSmp(p){return this.op(async()=>{const n=Math.max(20,mtu-3);for(let i=0;i<p.length;i+=n)await this.s.writeValueWithoutResponse(p.slice(i,i+n))})}
+  async close(){this.closing=true;this.d.gatt.disconnect()}
+  async reopen(){this.rx=new Uint8Array(0);await this.open()}
+}
+/* ---- USB serial: JSON lines and SMP frames share the port ---- */
+class Usb{
+  kind="USB";q=Promise.resolve();line=[];pk=null;
+  static async pick(){return new Usb(await navigator.serial.requestPort({filters:[{usbVendorId:0x2fe3}]}))}
+  constructor(p){this.p=p}
+  async open(){await this.p.open({baudRate:115200,bufferSize:8192});await this.p.setSignals({dataTerminalReady:true});this.closing=false;this.wr=this.p.writable.getWriter();this.loop=this.read()}
+  async read(){
+    try{while(this.p.readable&&!this.closing){this.rd=this.p.readable.getReader();try{for(;;){const{value,done}=await this.rd.read();if(done)break;for(const c of value){if(c===10){this.onLine(new Uint8Array(this.line));this.line=[]}else this.line.push(c)}}}finally{this.rd.releaseLock()}}}catch(e){log("USB: "+e.message)}
+    try{this.wr.releaseLock()}catch{}try{await this.p.close()}catch{}
+    onDrop(this)}
+  onLine(b){
+    const first=b[0]===6&&b[1]===9,more=b[0]===4&&b[1]===20;
+    if(!first&&!more){feedText(dec.decode(b)+"\n");return}
+    const d=Uint8Array.from(atob(dec.decode(b.slice(2)).trim()),c=>c.charCodeAt(0));
+    this.pk=first?d:this.pk?cat(this.pk,d):null;if(!this.pk||this.pk.length<2)return;
+    const n=this.pk[0]<<8|this.pk[1];if(this.pk.length<n+2)return;
+    const f=this.pk.slice(2,2+n);this.pk=null;if(crc16(f)!==0){log("USB: bad checksum in update reply");return}
+    Smp.onPacket(f.slice(0,-2))}
+  op(f){const p=this.q.then(f);this.q=p.catch(()=>{});return p}
+  sendLine(s){return this.op(()=>this.wr.write(enc.encode(s+"\n")))}
+  sendSmp(p){return this.op(()=>this.wr.write(Usb.frame(p)))}
+  static frame(p){
+    const c=crc16(p),n=p.length+2,all=cat(Uint8Array.of(n>>8,n&255),p,Uint8Array.of(c>>8,c&255)),out=[];
+    for(let i=0;i<all.length;i+=93)out.push(i?Uint8Array.of(4,20):Uint8Array.of(6,9),enc.encode(btoa(String.fromCharCode(...all.slice(i,i+93)))+"\n"));
+    return cat(...out)}
+  async close(){this.closing=true;try{await this.rd.cancel()}catch{}await this.loop}
+  async reopen(){const ps=await navigator.serial.getPorts();if(ps.length&&!ps.includes(this.p))this.p=ps[0];this.line=[];this.pk=null;await this.open()}
+}
+function cat(...a){const o=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let i=0;for(const x of a){o.set(x,i);i+=x.length}return o}
+function crc16(b){let c=0;for(const x of b){c^=x<<8;for(let i=0;i<8;i++)c=(c&0x8000?c<<1^0x1021:c<<1)&0xffff}return c}
+
+let updating=false;
+async function hello(){lbuf="";await link.sendLine("info");await link.sendLine("tel "+$("rate").value)}
+async function connect(K){
+  try{const l=await K.pick();setState("Connecting…",false);link=l;await l.open();setState("Connected over "+l.kind,true);await hello()}
+  catch(e){link=null;setState("Not connected",false);if(e.name!=="NotFoundError")log("Connect failed: "+e.message)}}
+async function onDrop(l){
+  if(l!==link)return;Smp.fail("connection lost");
+  if(l.closing){link=null;setState("Not connected",false);return}
+  setState("Connection lost, trying again…",false);
+  for(let i=0;i<40&&link===l;i++){await sleep(1500);try{await l.reopen();setState("Connected over "+l.kind,true);await hello();return}catch{}}
+  if(link===l){link=null;setState("Not connected",false)}}
+$("cBle").onclick=()=>connect(Ble);$("cUsb").onclick=()=>connect(Usb);
+$("cOff").onclick=async()=>{const l=link;if(l){await l.close();if(link===l){link=null;setState("Not connected",false)}}};
+
+/* ---- CBOR (the small part SMP needs) ---- */
+const Cbor={
+  head(t,n){return n<24?[t<<5|n]:n<256?[t<<5|24,n]:n<65536?[t<<5|25,n>>8,n&255]:[t<<5|26,n>>>24,n>>16&255,n>>8&255,n&255]},
+  enc(v){if(typeof v==="number")return Uint8Array.from(Cbor.head(0,v));if(typeof v==="boolean")return Uint8Array.of(v?0xf5:0xf4);
+    if(typeof v==="string"){const b=enc.encode(v);return cat(Uint8Array.from(Cbor.head(3,b.length)),b)}
+    if(v instanceof Uint8Array)return cat(Uint8Array.from(Cbor.head(2,v.length)),v);
+    const k=Object.keys(v);return cat(Uint8Array.from(Cbor.head(5,k.length)),...k.flatMap(x=>[Cbor.enc(x),Cbor.enc(v[x])]))},
+  dec(b){let i=0;const BRK={};const rd=()=>{const h=b[i++],t=h>>5,a=h&31;let n=a;
+    if(a>=24&&a<=27){const l=1<<a-24;if(t===7){i+=a===24?1:l;return null}n=0;for(let k=0;k<l;k++)n=n*256+b[i++]}
+    const inf=a===31;
+    switch(t){case 0:return n;case 1:return -1-n;case 2:{const r=b.slice(i,i+n);i+=n;return r}case 3:{const r=dec.decode(b.slice(i,i+n));i+=n;return r}
+      case 4:{const r=[];for(let k=0;inf||k<n;k++){const v=rd();if(v===BRK)break;r.push(v)}return r}
+      case 5:{const r={};for(let k=0;inf||k<n;k++){const x=rd();if(x===BRK)break;r[x]=rd()}return r}
+      case 7:return inf?BRK:a===20?false:a===21?true:null}throw Error("bad CBOR")};return rd()}};
+
+/* ---- SMP: MCUmgr firmware update ---- */
+const Smp={seq:0,wait:null,
+  onPacket(p){const w=this.wait;if(!w||p[6]!==w.seq)return;this.wait=null;clearTimeout(w.tm);try{w.ok(Cbor.dec(p.slice(8)))}catch(e){w.no(e)}},
+  fail(m){const w=this.wait;if(w){this.wait=null;clearTimeout(w.tm);w.no(Error(m))}},
+  async req(op,group,id,body,ms=10000){const b=Cbor.enc(body||{}),seq=this.seq=this.seq+1&255;
+    const p=cat(Uint8Array.of(op,0,b.length>>8,b.length&255,group>>8,group&255,seq,id),b);
+    const r=new Promise((ok,no)=>{this.wait={seq,ok,no,tm:setTimeout(()=>{this.wait=null;no(Error("no answer from the board"))},ms)}});r.catch(()=>{});
+    await link.sendSmp(p);const a=await r;if(a.rc)throw Error("board refused, code "+a.rc);return a}};
+const hex=b=>[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
+async function update(file){
+  const S=t=>$("fwS").textContent=t,img=new Uint8Array(await file.arrayBuffer());
+  if(img.length<64||new DataView(img.buffer).getUint32(0,true)!==0x96f3b83d)throw Error("this is not an update image. Use pulley_v12_update.bin, not a .hex file");
+  const ver=`${img[20]}.${img[21]}.${img[22]|img[23]<<8}`;
+  await link.sendLine("tel 0");S("Checking the board…");
+  let st=await Smp.req(0,1,0);const act=(st.images||[]).find(x=>x.active);
+  const sha=new Uint8Array(await crypto.subtle.digest("SHA-256",img)),t0=performance.now();
+  let off=0,retry=0;
+  while(off<img.length){
+    const body={image:0,off,data:img.slice(off,off+1024)};if(off===0){body.len=img.length;body.sha=sha}
+    let a;try{a=await Smp.req(2,1,1,body,off?10000:40000);retry=0}catch(e){if(++retry>4||!link||/refused|lost/.test(e.message))throw e;log("Retry at "+off+": "+e.message);continue}
+    if(typeof a.off!=="number")throw Error("unexpected answer");off=a.off;
+    $("fwP").value=100*off/img.length;const s=(performance.now()-t0)/1000;S(`Sending ${ver}: ${(off/1024).toFixed(0)} of ${(img.length/1024).toFixed(0)} kB, ${(off/1024/s).toFixed(1)} kB/s`)}
+  st=await Smp.req(0,1,0);const nw=(st.images||[]).find(x=>x.slot===1);if(!nw)throw Error("the board did not accept the image (wrong signature?)");
+  if(act&&hex(act.hash)===hex(nw.hash)){S("The board already runs exactly this firmware.");return}
+  await Smp.req(2,1,0,{hash:nw.hash,confirm:false});
+  S(`Version ${ver} sent. Restarting, this takes about half a minute…`);log("Firmware sent, restarting");
+  await Smp.req(2,0,5,{}).catch(e=>{if(!/lost/.test(e.message))throw e})}
+$("fwGo").onclick=async()=>{const f=$("fw").files[0];if(!f){$("fwS").textContent="Choose a firmware file first.";return}
+  if(updating)return;updating=true;$("fwGo").disabled=true;
+  try{await update(f)}catch(e){$("fwS").textContent="Update failed: "+e.message+". The board keeps its current firmware.";log($("fwS").textContent);if(link)link.sendLine("tel "+$("rate").value).catch(()=>{})}
+  updating=false;$("fwGo").disabled=!link};
+
+/* ---- tests ---- */
+const T=[["chip","Processor nRF52840","chip"],["supply","3.3 V supply","supply"],["dcdc","Core DC/DC converter","dcdc"],["xtal32m","32 MHz crystal X1","xtal"],["xtal32k","32.768 kHz crystal X2","xtal"],["flash","Flash memory","flash"],["rng","Random generator","rng"],
+["mux","Analog switch U4","mux"],["gen1","Generator 1 current","analog"],["gen2","Generator 2 current","analog"],["gen3","Generator 3 current","analog"],["gen4","Generator 4 current","analog"],["inv_dc","Inverter DC current","analog"],["psu_dc","PSU current","analog"],["bus","DC bus voltage","analog"],["ntc","NTC temperature","analog"],
+["meter","AC energy meter U11","meter"],["inv_iso","Inverter isolator U7","inverter"],["inv_uart","Inverter link loopback","inverter"],["gpio1","GPIO pin 1","gpio"],["gpio2","GPIO pin 2","gpio"],["gpio3","GPIO pin 3","gpio"],
+["led_a","LED1 colour A","outputs"],["led_b","LED1 colour B","outputs"],["led_ext","External LED output","outputs"],["buzzer","Buzzer","outputs"],["usb","USB port","usb"],["ble","Bluetooth radio","ble"]];
+const HUMAN=new Set(["led_a","led_b","led_ext","buzzer"]),ICON={pass:"✓",fail:"✕",check:"!",idle:"–"},WORD={pass:"Pass",fail:"Fail",check:"Check",idle:"Not run"};
+let R={};
+function setR(id,r,m){const e=R[id];if(!e)return;e.r=r;e.m=m;e.c.className="r "+r;e.c.replaceChildren(el("i",ICON[r]),WORD[r]);e.d.textContent=m||"";e.h.hidden=!(HUMAN.has(id)&&r==="check")}
+for(const[id,name,run]of T){const tr=el("tr"),c=el("td"),d=el("td",null,"mut"),a=el("td"),h=el("span"),b=el("button","Run","dev"),y=el("button","It works"),n=el("button","It does not");
+  b.onclick=()=>cmd("test "+run);b.setAttribute("aria-label","Run "+name);
+  y.onclick=()=>setR(id,"pass","confirmed by operator");n.onclick=()=>setR(id,"fail","operator saw or heard nothing");
+  h.append(y," ",n," ");h.hidden=true;a.append(h,b);a.style.textAlign="right";tr.append(el("td",name),c,d,a);$("tests").append(tr);R[id]={c,d,h,name}}
+function resetTests(){for(const k in R)setR(k,"idle","")}
+function onRes(m){setR(m.id,m.r,m.m);log(`[${m.r}] ${m.id}: ${m.m}`)}
+resetTests();$("runAll").onclick=()=>cmd("test all");
+function save(name,txt){const a=el("a");a.href=URL.createObjectURL(new Blob([txt],{type:"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+const csv=v=>`"${String(v??"").replace(/"/g,'""')}"`,stamp=()=>new Date().toISOString().slice(0,19).replace(/:/g,"-");
+$("saveRep").onclick=()=>save(`${info.name||"pulley"}_report_${stamp()}.csv`,["board,firmware,time",[info.name,info.fw,new Date().toISOString()].map(csv).join(),"","test,result,detail",...T.map(([id,n])=>[n,WORD[R[id].r],R[id].m].map(csv).join())].join("\r\n"));
+
+/* ---- live values ---- */
+const f=(v,d=2)=>v==null?"–":(v/1000).toFixed(d);
+const TI=[["DC bus",m=>f(m.bus)+" V"],["Generators total",m=>f(m.gen.reduce((a,b)=>a+b,0))+" A"],["Inverter DC",m=>f(m.inv)+" A"],["PSU",m=>f(m.psu)+" A"],["AC voltage",m=>m.ac.ok?f(m.ac.mv,1)+" V":"no meter"],["AC current",m=>m.ac.ok?f(m.ac.ma,3)+" A":"no meter"],["AC power",m=>m.ac.ok?f(m.ac.mw,1)+" W":"no meter"],["NTC",m=>m.ntc==null?"not fitted":(m.ntc/100).toFixed(1)+" °C"],["3.3 V rail",m=>f(m.vdd,3)+" V"],["Chip",m=>(m.die/100).toFixed(1)+" °C"],["Bluetooth signal",m=>m.rssi?m.rssi+" dBm":"–"],["Uptime",m=>new Date(m.up*1000).toISOString().slice(11,19)]];
+const tv=TI.map(([n])=>{const d=el("div",null,"tile"),b=el("b","–");d.append(el("span",n),b);$("tiles").append(d);return b});
+const AN=[["Generator 1 (U12)",0,m=>f(m.gen[0])+" A"],["Generator 2 (U13)",1,m=>f(m.gen[1])+" A"],["Generator 3 (U14)",2,m=>f(m.gen[2])+" A"],["Generator 4 (U16)",4,m=>f(m.gen[3])+" A"],["Inverter DC (U5)",3,m=>f(m.inv)+" A"],["PSU (U2)",6,m=>f(m.psu)+" A"],["DC bus (R18/R20)",5,m=>f(m.bus)+" V"],["NTC (R15)",7,m=>m.ntc==null?"open":(m.ntc/100).toFixed(1)+" °C"]];
+const av=AN.map(([n])=>{const r=el("tr"),p=el("td","–","num"),v=el("td","–","num");r.append(el("td",n),p,v);$("an").append(r);return[p,v]});
+const iov=["1 (P0.04)","2 (P0.17)","3 (P0.24)"].map((n,i)=>{const r=el("tr"),l=el("td","–"),s=el("select",null,"dev"),c=el("td");s.setAttribute("aria-label","Mode of GPIO pin "+n);
+  for(const[v,t]of[["pd","Input, pull-down"],["pu","Input, pull-up"],["in","Input"],["0","Output low"],["1","Output high"]]){const o=el("option",t);o.value=v;s.append(o)}
+  s.onchange=()=>cmd(`io ${i+1} ${s.value}`);c.append(s);r.append(el("td",n),l,c);$("io").append(r);return l});
+const H=[];
+function onTel(m){last=m;m.at=Date.now();H.push(m);if(H.length>20000)H.shift();
+  TI.forEach(([,g],i)=>tv[i].textContent=g(m));AN.forEach(([,p,g],i)=>{av[i][0].textContent=m.pin[p]+" mV";av[i][1].textContent=g(m)});
+  m.io.forEach((v,i)=>iov[i].textContent=v?"High":"Low");
+  document.querySelectorAll("[data-led]").forEach((b,i)=>{b.textContent=b.textContent.replace(/: .*/,m.led[i]?": on":": off");b.setAttribute("aria-pressed",!!m.led[i])});
+  charts.forEach(c=>c.draw())}
+document.querySelectorAll("[data-led]").forEach((b,i)=>b.onclick=()=>cmd(`led ${b.dataset.led} ${last&&last.led[i]?"off":"on"}`));
+$("bzGo").onclick=()=>cmd(`buz ${$("bz").value} 300`);$("zero").onclick=()=>cmd("zero");$("zeroC").onclick=()=>cmd("zero clear");
+$("invGo").onclick=()=>cmd("inv "+$("invHex").value.replace(/[^0-9a-f]/gi,""));$("invB").onchange=()=>cmd("inv baud "+$("invB").value);
+$("rate").onchange=()=>cmd("tel "+$("rate").value);$("win").onchange=()=>charts.forEach(c=>c.draw());
+$("cmdF").onsubmit=e=>{e.preventDefault();const v=$("cmd").value.trim();if(v){cmd(v);$("cmd").value=""}};
+$("saveCsv").onclick=()=>save(`${info.name||"pulley"}_data_${stamp()}.csv`,["time,gen1_mA,gen2_mA,gen3_mA,gen4_mA,inverter_mA,psu_mA,bus_mV,ntc_C,vdd_mV,ac_mV,ac_mA,ac_mW,ac_Hz",...H.map(m=>[new Date(m.at).toISOString(),...m.gen,m.inv,m.psu,m.bus,m.ntc==null?"":m.ntc/100,m.vdd,...(m.ac.ok?[m.ac.mv,m.ac.ma,m.ac.mw,m.ac.chz/100]:["","","",""])].join())].join("\r\n"));
+
+/* ---- line charts ---- */
+const NS="http://www.w3.org/2000/svg",sv=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+class Chart{
+  constructor(box,label,series,unit,minSpan){Object.assign(this,{box,series,unit,minSpan});this.svg=sv("svg",{role:"img","aria-label":label});this.tip=el("div",null,"tip");box.append(this.svg,this.tip);
+    box.onpointermove=e=>{this.hx=e.clientX-box.getBoundingClientRect().left;this.draw()};box.onpointerleave=()=>{this.hx=null;this.draw()};new ResizeObserver(()=>this.draw()).observe(box);this.draw()}
+  draw(){const W=this.box.clientWidth,hh=220,L=44,Rr=8,Tt=8,B=22,s=this.svg;if(!W)return;s.setAttribute("viewBox",`0 0 ${W} ${hh}`);s.replaceChildren();
+    const w=+$("win").value*1000,now=H.length?H[H.length-1].at:Date.now();let i=H.length;while(i>0&&now-H[i-1].at<=w)i--;const d=H.slice(i);
+    if(!d.length){const t=sv("text",{x:W/2,y:hh/2,"text-anchor":"middle",fill:"var(--ink2)"});t.textContent="No data yet";s.append(t);this.tip.style.display="none";return}
+    let lo=Infinity,hi=-Infinity;for(const m of d)for(const q of this.series){const v=q.g(m);lo=Math.min(lo,v);hi=Math.max(hi,v)}
+    if(hi-lo<this.minSpan){const c=(hi+lo)/2;lo=c-this.minSpan/2;hi=c+this.minSpan/2}
+    const raw=(hi-lo)/4,p=10**Math.floor(Math.log10(raw)),st=[1,2,5,10].map(k=>k*p).find(k=>k>=raw);lo=Math.floor(lo/st)*st;hi=Math.ceil(hi/st)*st;
+    const X=t=>L+(W-L-Rr)*(1-(now-t)/w),Y=v=>Tt+(hh-Tt-B)*(hi-v)/(hi-lo),dg=Math.max(0,-Math.floor(Math.log10(st)+1e-9));
+    for(let v=lo;v<=hi+st/2;v+=st){s.append(sv("line",{x1:L,x2:W-Rr,y1:Y(v),y2:Y(v),stroke:"var(--grid)"}));const t=sv("text",{x:L-6,y:Y(v)+4,"text-anchor":"end","font-size":11,fill:"var(--ink2)"});t.textContent=v.toFixed(dg).replace(/^-(0\.?0*)$/,"$1");s.append(t)}
+    for(let k=0;k<=4;k++){const a=w*(4-k)/4,t=sv("text",{x:X(now-a),y:hh-5,"text-anchor":k===0?"start":k===4?"end":"middle","font-size":11,fill:"var(--ink2)"});t.textContent=k===4?"now":a>=60000?`-${+(a/60000).toFixed(2)} min`:`-${a/1000} s`;s.append(t)}
+    const step=Math.max(1,Math.floor(d.length/W));
+    for(const q of this.series){let path="",pt=0;for(let j=0;j<d.length;j+=step){const m=d[j];path+=(pt&&m.at-pt<12000?"L":"M")+X(m.at).toFixed(1)+" "+Y(q.g(m)).toFixed(1);pt=m.at}s.append(sv("path",{d:path,fill:"none",stroke:q.c,"stroke-width":2,"stroke-linejoin":"round"}))}
+    if(this.hx==null){this.tip.style.display="none";return}
+    let m=d[0];for(const x of d)if(Math.abs(X(x.at)-this.hx)<Math.abs(X(m.at)-this.hx))m=x;const x=X(m.at);
+    s.append(sv("line",{x1:x,x2:x,y1:Tt,y2:hh-B,stroke:"var(--axis)"}));
+    this.tip.replaceChildren(el("div",new Date(m.at).toLocaleTimeString(),"mut"),...this.series.map(q=>{const r=el("div"),k=el("i");k.style.background=q.c;r.append(k,el("b",q.g(m).toFixed(2)+" "+this.unit),"  "+q.n);return r}));
+    this.tip.style.display="block";const tw=this.tip.offsetWidth;this.tip.style.left=(x+12+tw>W?x-12-tw:x+12)+"px";this.tip.style.top="12px"}
+}
+const SI=[["Generator 1",m=>m.gen[0]],["Generator 2",m=>m.gen[1]],["Generator 3",m=>m.gen[2]],["Generator 4",m=>m.gen[3]],["Inverter",m=>m.inv],["PSU",m=>m.psu]].map(([n,g],i)=>({n,g:m=>g(m)/1000,c:`var(--s${i+1})`}));
+for(const q of SI){const x=el("span"),k=el("i");k.style.background=q.c;x.append(k,q.n);$("legI").append(x)}
+const charts=[new Chart($("chI"),"DC currents over time",SI,"A",.5),new Chart($("chV"),"DC bus voltage over time",[{n:"DC bus",g:m=>m.bus/1000,c:"var(--s1)"}],"V",1)];
+setState("Not connected",false);
+</script>
+</body>
+</html>

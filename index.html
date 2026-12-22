@@ -91,11 +91,16 @@ progress{width:100%;height:10px}
     <progress id="fwP" max="100" value="0" aria-label="Upload progress"></progress><div id="fwS" class="mut" role="status">Running version: unknown</div>
   </section>
 
-  <section><h2>Inverter link</h2>
+  <section><h2>Inverter</h2>
+    <div id="ivL" role="status">No data yet</div>
+    <table><tbody id="iv"></tbody></table>
+    <div class="row"><label>Power limit <input id="ivP" type="number" min="1" max="100" value="100" style="width:5em"> %</label><button class="p dev" id="ivSet">Set power</button></div>
+    <div id="ivS" class="mut" role="status">Not set from this page yet. The inverter cannot report its limit.</div>
+    <div class="row"><button class="dev" id="ivOn">Turn on</button><button class="dev" id="ivOff">Turn off</button><button class="dev" id="ivId">Read ID</button><button class="dev" id="ivClr">Clear energy</button></div>
+    <details><summary>Raw bytes</summary>
     <div class="row"><input id="invHex" size="34" aria-label="Bytes to send in hex" value="F2FFFFFFFFFFFF00004000000065"><button class="dev" id="invGo">Send hex</button></div>
     <div class="row"><label>Baud <select id="invB"><option>9600</option><option>19200</option><option>38400</option><option selected>115200</option></select></label></div>
-    <div class="mut">The bytes filled in are the inverter query from the earlier ESP32 firmware. Replies appear in the log.</div>
-    <div class="mut" id="invR"></div>
+    <div class="mut" id="invR">The bytes filled in ask for the live data.</div></details>
   </section>
 
   <section class="w"><h2>Log</h2><div id="log" tabindex="0" aria-label="Log"></div>
@@ -126,6 +131,9 @@ function onLine(l){
   else if(m.t==="start"){log("Test started: "+m.test);if(m.test==="all")resetTests();$("sum").textContent="Running…"}
   else if(m.t==="done"){$("sum").textContent=`${m.pass} passed, ${m.fail} failed, ${m.check} need a check`;log("Test finished: "+$("sum").textContent);$("saveRep").disabled=false}
   else if(m.t==="inv"){$("invR").textContent="Last reply: "+m.rx.replace(/(..)/g,"$1 ");log("inverter: "+m.rx)}
+  else if(m.t==="ivd")onIvd(m);
+  else if(m.t==="ivset")onIvSet(m);
+  else if(m.t==="ivcmd"){const n={on:"Turn on",off:"Turn off",clear:"Clear energy",id:"Read ID"}[m.c]||m.c;ivSay(`${n}: `+({ok:m.c==="id"?"inverter ID "+m.id:"the inverter accepted the command",noreply:"the inverter did not answer",echo:"only our own bytes came back",mismatch:"the inverter gave a wrong answer"}[m.st]||m.st))}
   else log(m.m??l)
 }
 async function cmd(c){if(!link)return;if(!c.startsWith("tel"))log("> "+c);try{await link.sendLine(c)}catch(e){log("Send failed: "+e.message)}}
@@ -269,17 +277,32 @@ const iov=["1 (P0.04)","2 (P0.17)","3 (P0.24)"].map((n,i)=>{const r=el("tr"),l=e
   for(const[v,t]of[["pd","Input, pull-down"],["pu","Input, pull-up"],["in","Input"],["0","Output low"],["1","Output high"]]){const o=el("option",t);o.value=v;s.append(o)}
   s.onchange=()=>cmd(`io ${i+1} ${s.value}`);c.append(s);r.append(el("td",n),l,c);$("io").append(r);return l});
 const H=[];
-function onTel(m){last=m;m.at=Date.now();H.push(m);if(H.length>20000)H.shift();
+function onTel(m){last=m;m.iv=iv;m.at=Date.now();H.push(m);if(H.length>20000)H.shift();
   TI.forEach(([,g],i)=>tv[i].textContent=g(m));AN.forEach(([,p,g],i)=>{av[i][0].textContent=m.pin[p]+" mV";av[i][1].textContent=g(m)});
   m.io.forEach((v,i)=>iov[i].textContent=v?"High":"Low");
   document.querySelectorAll("[data-led]").forEach((b,i)=>{b.textContent=b.textContent.replace(/: .*/,m.led[i]?": on":": off");b.setAttribute("aria-pressed",!!m.led[i])});
   charts.forEach(c=>c.draw())}
 document.querySelectorAll("[data-led]").forEach((b,i)=>b.onclick=()=>cmd(`led ${b.dataset.led} ${last&&last.led[i]?"off":"on"}`));
 $("bzGo").onclick=()=>cmd(`buz ${$("bz").value} 300`);$("zero").onclick=()=>cmd("zero");$("zeroC").onclick=()=>cmd("zero clear");
+/* ---- inverter ---- */
+const IV=[["DC input voltage",m=>(m.vdc/100).toFixed(2)+" V"],["DC input current",m=>(m.adc/100).toFixed(2)+" A"],["DC input power (V × A)",m=>(m.vdc*m.adc/1e4).toFixed(1)+" W"],["AC voltage",m=>(m.vac/100).toFixed(1)+" V"],["AC output power",m=>(m.p/10).toFixed(1)+" W"],["Energy counter (raw)",m=>m.e],["Temperature (raw)",m=>m.temp]];
+const ivv=IV.map(([n])=>{const r=el("tr"),v=el("td","–","num");r.append(el("td",n),v);$("iv").append(r);return v});
+let iv=null,ivB=null;
+function onIvd(m){iv=m.link==="ok"?m:null;$("ivL").textContent={ok:"✓ Connected",none:"✕ No answer. Is the inverter powered and the cable connected?",echo:"! Only our own bytes come back: TX and RX are joined",bad:"! Unreadable answer, see the log"}[m.link]+(m.pct?`. Last accepted limit: ${m.pct} %`:"");
+  IV.forEach(([,g],i)=>ivv[i].textContent=iv?String(g(iv)):"–")}
+function ivSay(t){$("ivS").textContent=t;log("Inverter: "+t)}
+function onIvSet(m){
+  if(m.st==="checking"){$("ivS").textContent=`The inverter accepted ${m.pct} %. Watching the output power…`;return}
+  $("ivSet").disabled=!link;const w=v=>v<0?"?":(v/10).toFixed(1)+" W",pw=`Output power ${w(m.p0)} before, ${w(m.p1)} after.`;
+  const own=ivB&&last?` Board's own DC sensor: ${f(ivB.inv)} A before, ${f(last.inv)} A after.`:"";
+  ivSay({confirmed:`✓ ${m.pct} % confirmed. ${pw}${own}`,accepted:`! The inverter accepted ${m.pct} %, but the power did not move enough to prove it. ${pw}${own}${m.old===m.pct?" It was already at this limit.":m.p0===0&&m.p1===0?" It is not producing power now.":""}`,noreply:`✕ The inverter did not answer. ${m.pct} % is not set.`,mismatch:`✕ The inverter answered with ${m.got} instead of ${m.pct} %.`,echo:"✕ Only our own bytes came back, so nothing was set."}[m.st]||m.st)}
+$("ivSet").onclick=()=>{const v=+$("ivP").value;if(!Number.isInteger(v)||v<1||v>100){$("ivS").textContent="Enter a whole number from 1 to 100.";return}ivB=last;$("ivS").textContent="Sending…";cmd("inv set "+v)};
+$("ivOn").onclick=()=>cmd("inv on");$("ivOff").onclick=()=>cmd("inv off");$("ivId").onclick=()=>cmd("inv id");
+$("ivClr").onclick=()=>{if(confirm("Clear the energy counter inside the inverter? This cannot be undone."))cmd("inv clear")};
 $("invGo").onclick=()=>cmd("inv "+$("invHex").value.replace(/[^0-9a-f]/gi,""));$("invB").onchange=()=>cmd("inv baud "+$("invB").value);
 $("rate").onchange=()=>cmd("tel "+$("rate").value);$("win").onchange=()=>charts.forEach(c=>c.draw());
 $("cmdF").onsubmit=e=>{e.preventDefault();const v=$("cmd").value.trim();if(v){cmd(v);$("cmd").value=""}};
-$("saveCsv").onclick=()=>save(`${info.name||"pulley"}_data_${stamp()}.csv`,["time,gen1_mA,gen2_mA,gen3_mA,gen4_mA,inverter_mA,psu_mA,bus_mV,ntc_C,vdd_mV,ac_mV,ac_mA,ac_mW,ac_Hz",...H.map(m=>[new Date(m.at).toISOString(),...m.gen,m.inv,m.psu,m.bus,m.ntc==null?"":m.ntc/100,m.vdd,...(m.ac.ok?[m.ac.mv,m.ac.ma,m.ac.mw,m.ac.chz/100]:["","","",""])].join())].join("\r\n"));
+$("saveCsv").onclick=()=>save(`${info.name||"pulley"}_data_${stamp()}.csv`,["time,gen1_mA,gen2_mA,gen3_mA,gen4_mA,inverter_mA,psu_mA,bus_mV,ntc_C,vdd_mV,ac_mV,ac_mA,ac_mW,ac_Hz,inv_dc_V,inv_dc_A,inv_ac_V,inv_ac_W,inv_energy_raw,inv_temp_raw,inv_limit_pct",...H.map(m=>[new Date(m.at).toISOString(),...m.gen,m.inv,m.psu,m.bus,m.ntc==null?"":m.ntc/100,m.vdd,...(m.ac.ok?[m.ac.mv,m.ac.ma,m.ac.mw,m.ac.chz/100]:["","","",""]),...(m.iv?[m.iv.vdc/100,m.iv.adc/100,m.iv.vac/100,m.iv.p/10,m.iv.e,m.iv.temp,m.iv.pct||""]:["","","","","","",""])].join())].join("\r\n"));
 
 /* ---- line charts ---- */
 const NS="http://www.w3.org/2000/svg",sv=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
